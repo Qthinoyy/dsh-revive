@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="Session Revive panel preview">
+  <defs>
+    <linearGradient id="rvBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0E1729"/>
+      <stop offset="1" stop-color="#1E3154"/>
+    </linearGradient>
+    <linearGradient id="rvRow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16233C"/>
+      <stop offset="1" stop-color="#121C31"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="300" rx="16" fill="url(#rvBg)"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <circle cx="34" cy="34" r="13" fill="none" stroke="#4ADE80" stroke-width="2.5"/>
+    <path d="M28 34h12M34 28v12" stroke="#4ADE80" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="58" y="41" fill="#EAF2FF" font-size="18" font-weight="600">Session Revive</text>
+    <text x="600" y="41" fill="#8FA3C4" font-size="12" text-anchor="end">3 archived</text>
+
+    <g>
+      <rect x="20" y="60" width="600" height="58" rx="10" fill="url(#rvRow)" stroke="#26385A"/>
+      <rect x="20" y="60" width="4" height="58" rx="2" fill="#4ADE80"/>
+      <text x="40" y="84" fill="#EAF2FF" font-size="14">Refactor the session store</text>
+      <text x="40" y="104" fill="#7E93B5" font-size="11">agentWork · 12.4 MB · 2026-12-11</text>
+      <rect x="470" y="74" width="60" height="28" rx="8" fill="#1B3A2E" stroke="#3FBF7F"/>
+      <text x="500" y="93" fill="#7EE2AE" font-size="12" text-anchor="middle">Restore</text>
+      <rect x="540" y="74" width="60" height="28" rx="8" fill="#3A1B22" stroke="#C4506A"/>
+      <text x="570" y="93" fill="#F08CA3" font-size="12" text-anchor="middle">Delete</text>
+    </g>
+
+    <g>
+      <rect x="20" y="128" width="600" height="58" rx="10" fill="url(#rvRow)" stroke="#26385A"/>
+      <rect x="20" y="128" width="4" height="58" rx="2" fill="#4ADE80"/>
+      <text x="40" y="152" fill="#EAF2FF" font-size="14">Node.js runtime notes</text>
+      <text x="40" y="172" fill="#7E93B5" font-size="11">agentWork · 3.1 MB · 2026-12-09</text>
+      <rect x="470" y="142" width="60" height="28" rx="8" fill="#1B3A2E" stroke="#3FBF7F"/>
+      <text x="500" y="161" fill="#7EE2AE" font-size="12" text-anchor="middle">Restore</text>
+      <rect x="540" y="142" width="60" height="28" rx="8" fill="#3A1B22" stroke="#C4506A"/>
+      <text x="570" y="161" fill="#F08CA3" font-size="12" text-anchor="middle">Delete</text>
+    </g>
+
+    <g>
+      <rect x="20" y="196" width="600" height="58" rx="10" fill="url(#rvRow)" stroke="#26385A"/>
+      <rect x="20" y="196" width="4" height="58" rx="2" fill="#4ADE80"/>
+      <text x="40" y="220" fill="#EAF2FF" font-size="14">Weekly disk report</text>
+      <text x="40" y="240" fill="#7E93B5" font-size="11">default-workspace · 0.8 MB · 2026-12-04</text>
+      <rect x="470" y="210" width="60" height="28" rx="8" fill="#1B3A2E" stroke="#3FBF7F"/>
+      <text x="500" y="229" fill="#7EE2AE" font-size="12" text-anchor="middle">Restore</text>
+      <rect x="540" y="210" width="60" height="28" rx="8" fill="#3A1B22" stroke="#C4506A"/>
+      <text x="570" y="229" fill="#F08CA3" font-size="12" text-anchor="middle">Delete</text>
+    </g>
+
+    <text x="20" y="282" fill="#6E82A5" font-size="11">Restore returns a session to its original workspace · Delete removes the log after checking it belongs to the session</text>
+  </g>
+</svg>

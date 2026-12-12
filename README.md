@@ -1,0 +1,113 @@
+# 会话复活 · dsh-revive
+
+`@ouyangqiusheng/dsh-revive` — DeepSeek Harness 插件：**已归档会话的回收站**，集中查看、恢复（取消归档）与彻底删除。
+
+```
+侧边栏页脚「复活」按钮 ──► 会话复活面板 ──► 恢复 / 彻底删除 / 清空
+会话行「更多」菜单 ──► 在会话复活中查看…（打开面板并高亮该会话）
+```
+
+> 安装：`plugin_manager` → `install_bundle`，`target` 填包名 `@ouyangqiusheng/dsh-revive`，或指向本地 `.tgz` / 解压后的目录。
+
+## 为什么需要它
+
+DSH 自带的归档只是把会话从侧边栏列表里隐藏（`workspace.json` 的 `archivedSessionIds`），
+日志仍然留在 `~/.dsh/sessions/<项目>/<会话id>/session.v4.jsonl.zstd`，而 `sessionPersistence`
+这套 seam 只提供读写与 `stat`，**没有删除会话文件的接口**（其 README 原文："Nothing deletes
+session files … the seam has no deletion API"）。归档会话一多，既占磁盘又难管理。这个插件补上
+「回收站」这一环。
+
+## 功能
+
+- 侧边栏页脚出现一个垃圾桶按钮（宽侧边栏显示文字，窄侧边栏只显示图标），点击打开面板；
+  列出全部已归档会话（标题 / 工作区 / 日志大小 / 事件数 / 创建时间 / 日志丢失标记）
+- 多选批量**恢复**或**彻底删除**；单行也有恢复、删除按钮；可**清空回收站**
+- 已归档会话的会话行「更多」菜单多一项「在回收站中查看…」，点击打开面板并高亮对应行
+- 中英文界面；跟随宿主主题变量（`--dsw-alias-*`），支持浅色/深色
+- 面板订阅归档集合变化自动刷新；彻底删除成功后自动刷新页面，以收敛侧边栏、会话目录与搜索索引
+
+## 实现
+
+| 层 | 位置 | 职责 |
+| --- | --- | --- |
+| Host | `index.js` | 通过 `ctx.connection.fetch.register` 在 Connection 的 `/api` exact Fetch 通道注册 5 条路由；读 `workspaceRegistry.archivedSessionIds` 与 `sessionPersistence.stat()`；恢复走 `workspaceRegistry.unarchiveSession()`；删除 = 删除会话日志目录 → `workspace.detachSession()` → 取消归档（任何一步失败都可安全重试） |
+| Client | `client.js` | `sidebar.footer.action` 页脚入口、`shell.overlay` 回收站面板、`sidebar.workspaces.session.menu.item` 菜单项；经 `useWorkspaces` 订阅 `archivedSessionIds` 自动刷新；请求相对路径 `api/recycle-bin.*`，优先 `window.__DSH_TRANSPORT__.fetch`（桌面 Electron 载体），否则同源 `fetch`（Web 载体） |
+| 元数据 | `package.json` 的 `dsh.bundle.patch` + `dsh.client`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、`docs/DETAIL*.md` | Plugin Manager 的标题、描述、详情页与图标 |
+
+### HTTP 接口
+
+路由注册在 Harness Connection 的 `/api` exact Fetch 通道上，因此对外路径是 `/api/recycle-bin.*`。
+客户端（浏览器）里用相对路径 `api/recycle-bin.*` 请求，两种载体都能命中。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/recycle-bin.list` | 归档会话列表：`{ ok, items, count, totalBytes }`，`items` 里含标题、工作区、大小、事件数、创建时间 |
+| GET | `/api/recycle-bin.health` | 自检：`{ ok, version, pid, archivedCount, routes, sample }` |
+| POST | `/api/recycle-bin.restore` | `{ ids: [...] }` 取消归档，返回 `{ ok, results, restored }` |
+| POST | `/api/recycle-bin.purge` | `{ ids: [...] }` 彻底删除，返回 `{ ok, results, purged, reload }` |
+| POST | `/api/recycle-bin.empty` | 空 body，清空回收站（等于对全部归档 id 执行 purge），返回同 `purge` |
+
+`ids` 为空或全部非法时返回 HTTP 400 `{ ok: false, error: 'ids' }`；内部异常返回 HTTP 500
+`{ ok: false, error: 'internal', message }`。每个 `results` 条目形如 `{ id, ok, error }`，
+`error` 可能是 `not-archived`、`session-live`、`unarchive: …`、`files: …`。
+
+### 安全
+
+- 路由注册在 Connection 的 `/api` exact Fetch 通道上，**沿用 Harness 自身的身份认证与
+  Host / Origin 校验**，只有本 Harness 的 owner Peer 能访问；Web 与桌面 Electron 两种载体
+  都能找到它们。浏览器请求带同源 cookie，桌面载体由自带的 fetch 载体带身份，插件不额外维护凭证。
+- 业务层仍有独立校验：只处理当前归档集合里的 id（未归档一律拒绝），删除前校验目录来自
+  `sessionPersistence` 报告的会话位置且目录名等于会话 id。DSH 的归档准入本身已经保证归档会话
+  没有运行中的工作（有工作时会先阻止归档或要求停止），所以不再拿内存里的会话/Agent 对象做存活判断——
+  那会把“打开过但已归档”的会话误判为仍在运行，导致它永远删不掉。
+
+### 删除为什么能生效
+
+DSH 的会话持久化把每个会话放在独立目录里，目录名就是会话 id；目录大小与位置由
+`sessionPersistence.stat(id)` 返回的 `sizeBytes`、`location.path` 给出。插件删除前会校验：
+
+1. 该 id 在 Host 的归档集合中；
+2. 没有 live Agent / Session；
+3. `location.path` 的目录名 == 会话 id。
+
+顺序是「先删日志 → 再解除工作区归属 → 最后取消归档」：任何一步失败时局面都还是原样，
+可以安全重试；反过来（先取消归档）一旦删文件失败，会话就会从归档集合和工作区里消失，
+插件再也找不到它。若在「日志已删、归档未清」之间崩溃，下次列表会把它标成「日志已丢失」，
+再执行一次删除即可自愈。恢复路径完全走 DSH 公开 API，不碰内部存储。
+
+## 目录结构
+
+```
+dsh-recycle-bin/
+├─ package.json          # bundle + dsh.client 清单（files 覆盖所有运行所需文件）
+├─ cordis.patch.yml      # 插入 Host 插件行
+├─ index.js              # Host：路由、列表、恢复、彻底删除
+├─ client.js             # Client：页脚按钮 / 面板 / 菜单项
+├─ locale/{zh,en}.json   # Plugin Manager 元数据（标题/描述/详情页）
+├─ docs/DETAIL.md        # 插件详情页（英文）
+├─ docs/DETAIL.zh.md     # 插件详情页（中文）
+├─ CHANGELOG.md
+├─ icon.svg
+└─ README.md
+```
+
+## 开发 / 调试
+
+- Host 侧依赖 `ctx.connection`、`ctx.workspaceRegistry`、`ctx.sessionPersistence`，
+  可选 `ctx.sessions`、`ctx.agents`、`ctx.sessionProjectionCache`。
+- 接口自检：这些路由和 DSH 其他 `/api` 路由共用鉴权，`curl` 不带 Harness 身份会被拒绝。
+  最省事的是在 Harness 页面里执行
+  `await fetch('api/recycle-bin.health', { credentials: 'same-origin' }).then(r => r.json())`；
+  桌面 Electron 载体则改用 `window.__DSH_TRANSPORT__.fetch('api/recycle-bin.health')`。
+- 客户端改动后需要刷新页面（或重启 Harness）加载新的 client bundle；Host 侧改动由 Loader 重载。
+- 安装：Plugin Manager → 添加插件 → 选择本目录；或 `plugin_manager` 的 `install_bundle`。
+- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 已知边界
+
+见 [docs/DETAIL.zh.md](docs/DETAIL.zh.md)：不清理孤立附件与投影缓存旧行；恢复不恢复置顶；
+从会话行菜单打开面板不会自动滚动到该行；多进程下删除需重启才一致。
+
+## License
+
+MIT

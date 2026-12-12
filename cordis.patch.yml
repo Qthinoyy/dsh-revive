@@ -1,0 +1,4 @@
+# dsh-revive bundle patch：把 Host 插件行插入当前 profile 的层栈。
+- insert:
+    - id: recycle-bin
+      name: '@ouyangqiusheng/dsh-revive'
