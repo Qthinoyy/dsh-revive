@@ -1,71 +1,71 @@
 {
-  "name": "@ouyangqiusheng/dsh-revive",
-  "version": "1.1.0",
-  "type": "module",
-  "description": "会话复活：把已归档的 DSH 会话集中到一张面板里，显示标题、所属工作区、日志大小与时间，可多选恢复（取消归档）或彻底删除日志；恢复后会话回到原工作区。仅 Web 客户端，全程本地、不联网。",
-  "license": "MIT",
-  "author": {
-    "name": "ouyangqiusheng"
-  },
-  "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
-    "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "index.js",
-    "client.js",
-    "cordis.patch.yml",
-    "locale/*.json",
-    "docs",
-    "assets/",
-    "screenshots.json",
-    "icon.svg",
-    "README.md",
-    "INSTALL.md",
-    "CHANGELOG.md",
-    "LICENSE",
-    "test"
-  ],
-  "scripts": {
-    "test": "node --test"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true,
-      "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-workspace"
-      ]
-    }
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0",
-    "node": ">=22"
-  },
-  "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "deepseek-harness",
-    "recycle-bin",
-    "archive",
-    "restore",
-    "revive",
-    "session"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Qthinoyy/dsh-revive.git"
-  },
-  "homepage": "https://github.com/Qthinoyy/dsh-revive#readme",
-  "bugs": {
-    "url": "https://github.com/Qthinoyy/dsh-revive/issues"
-  }
+    "name":  "@ouyangqiusheng/dsh-revive",
+    "version":  "1.1.1",
+    "type":  "module",
+    "description":  "会话复活：把已归档的 DSH 会话集中到一张面板里，显示标题、所属工作区、日志大小与时间，可多选恢复（取消归档）或彻底删除日志；恢复后会话回到原工作区。仅 Web 客户端，全程本地、不联网。",
+    "license":  "MIT",
+    "author":  {
+                   "name":  "ouyangqiusheng"
+               },
+    "exports":  {
+                    ".":  "./index.js",
+                    "./client":  "./client.js",
+                    "./locale/*.json":  "./locale/*.json",
+                    "./icon":  "./icon.svg",
+                    "./package.json":  "./package.json"
+                },
+    "files":  [
+                  "index.js",
+                  "client.js",
+                  "cordis.patch.yml",
+                  "locale/*.json",
+                  "docs",
+                  "assets/",
+                  "screenshots.json",
+                  "icon.svg",
+                  "README.md",
+                  "INSTALL.md",
+                  "CHANGELOG.md",
+                  "LICENSE",
+                  "test"
+              ],
+    "scripts":  {
+                    "test":  "node --test"
+                },
+    "dsh":  {
+                "bundle":  {
+                               "patch":  "./cordis.patch.yml"
+                           },
+                "client":  {
+                               "platform":  "web",
+                               "immediately":  true,
+                               "inject":  [
+                                              "@deepseek-ai/dsh-client-locale",
+                                              "@deepseek-ai/dsh-client-ui-sidebar",
+                                              "@deepseek-ai/dsh-client-ui-workspace"
+                                          ]
+                           }
+            },
+    "engines":  {
+                    "node":  "\u003e=22",
+                    "dsh":  "\u003e=0.2.2-rc.5 \u003c0.3.0-0 || \u003e=0.3.0-0 \u003c0.4.0-0"
+                },
+    "keywords":  [
+                     "dsh",
+                     "dsh-plugin",
+                     "deepseek-harness",
+                     "recycle-bin",
+                     "archive",
+                     "restore",
+                     "revive",
+                     "session"
+                 ],
+    "repository":  {
+                       "type":  "git",
+                       "url":  "git+https://github.com/Qthinoyy/dsh-revive.git"
+                   },
+    "homepage":  "https://github.com/Qthinoyy/dsh-revive#readme",
+    "bugs":  {
+                 "url":  "https://github.com/Qthinoyy/dsh-revive/issues"
+             }
 }
