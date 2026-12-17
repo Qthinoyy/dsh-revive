@@ -45,6 +45,32 @@ window.__ModuleLoader__.load({
       'panel.loadError': '读取回收站失败：{message}',
       'panel.retry': '重试',
       'menu.open': '在回收站中查看…',
+      'action.batch': '批量归档',
+      'action.batchTooltip': '批量归档：一次归档多个会话',
+      'batch.title': '批量归档',
+      'batch.subtitle': '勾选要归档的会话；正在运行的会话会在归档前先停止（会再次询问）。',
+      'batch.loading': '正在读取会话列表…',
+      'batch.empty': '没有可归档的会话',
+      'batch.emptyHint': '所有会话都已归档，或当前没有可归档的会话。',
+      'batch.search': '搜索标题或工作区…',
+      'batch.count': '{n} 个会话',
+      'batch.selected': '已选 {n} 个',
+      'batch.groupCount': '{n} 个',
+      'batch.selectAll': '全选',
+      'batch.selectNone': '取消全选',
+      'batch.selectGroup': '选本组',
+      'batch.archive': '归档所选',
+      'batch.unknownWorkspace': '未分组',
+      'batch.archived': '已归档 {n} 个会话',
+      'batch.activeConfirm': '{n} 个会话正在运行，归档会先停止它们。继续？',
+      'batch.stopAndArchive': '停止并归档',
+      'batch.cancel': '取消',
+      'batch.failed': '{n} 个归档失败：{reasons}',
+      'batch.loadError': '读取会话列表失败：{message}',
+      'batch.retry': '重试',
+      'batch.refresh': '刷新',
+      'batch.close': '关闭',
+      'menu.batch': '批量归档…',
     }
 
     const en = {
@@ -82,6 +108,32 @@ window.__ModuleLoader__.load({
       'panel.loadError': 'Could not read the recycle bin: {message}',
       'panel.retry': 'Retry',
       'menu.open': 'Open in recycle bin…',
+      'action.batch': 'Batch archive',
+      'action.batchTooltip': 'Batch archive: archive several conversations at once',
+      'batch.title': 'Batch archive',
+      'batch.subtitle': 'Pick the conversations to archive. Running ones are stopped first, after a confirmation.',
+      'batch.loading': 'Reading conversations…',
+      'batch.empty': 'Nothing to archive',
+      'batch.emptyHint': 'Every conversation is archived, or there is none to archive right now.',
+      'batch.search': 'Search title or workspace…',
+      'batch.count': '{n} conversations',
+      'batch.selected': '{n} selected',
+      'batch.groupCount': '{n}',
+      'batch.selectAll': 'Select all',
+      'batch.selectNone': 'Select none',
+      'batch.selectGroup': 'Select group',
+      'batch.archive': 'Archive selected',
+      'batch.unknownWorkspace': 'Ungrouped',
+      'batch.archived': 'Archived {n} conversation(s)',
+      'batch.activeConfirm': '{n} conversation(s) are running; archiving stops them first. Continue?',
+      'batch.stopAndArchive': 'Stop and archive',
+      'batch.cancel': 'Cancel',
+      'batch.failed': '{n} archive(s) failed: {reasons}',
+      'batch.loadError': 'Could not read conversations: {message}',
+      'batch.retry': 'Retry',
+      'batch.refresh': 'Refresh',
+      'batch.close': 'Close',
+      'menu.batch': 'Batch archive…',
     }
 
     function fallbackTranslate(key, params) {
@@ -130,6 +182,40 @@ window.__ModuleLoader__.load({
         return () => { panelState.listeners.delete(listener) }
       }, [])
       return panelState
+    }
+
+    // ------------------------------------------------------------------
+    // 批量归档面板开关（同样挂 globalThis，HMR 换代不丢状态）
+    // ------------------------------------------------------------------
+
+    const BATCH_KEY = '__dshReviveBatchState__'
+    const batchState = globalThis[BATCH_KEY] ?? (globalThis[BATCH_KEY] = {
+      open: false,
+      focusIds: [],
+      listeners: new Set(),
+    })
+
+    function setBatch(patch) {
+      Object.assign(batchState, patch)
+      for (const listener of [...batchState.listeners]) listener()
+    }
+
+    function openBatch(focusIds) {
+      setBatch({ open: true, focusIds: Array.isArray(focusIds) ? focusIds : [] })
+    }
+
+    function closeBatch() {
+      setBatch({ open: false })
+    }
+
+    function useBatchState() {
+      const [, force] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => force(value => value + 1)
+        batchState.listeners.add(listener)
+        return () => { batchState.listeners.delete(listener) }
+      }, [])
+      return batchState
     }
 
     // ------------------------------------------------------------------
@@ -243,6 +329,19 @@ window.__ModuleLoader__.load({
       },
         h('path', { d: 'M20 11a8 8 0 1 0-2.3 6.3' }),
         h('path', { d: 'M20 4v7h-7' }),
+      )
+    }
+
+    function ArchiveGlyph({ size = 16, color = 'currentColor' }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: color, strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: false,
+      },
+        h('rect', { x: 3.5, y: 4, width: 17, height: 4.5, rx: 1 }),
+        h('path', { d: 'M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5' }),
+        h('path', { d: 'M12 11.5v5' }),
+        h('path', { d: 'M9.8 14.2l2.2 2.2 2.2-2.2' }),
       )
     }
 
@@ -398,6 +497,39 @@ window.__ModuleLoader__.load({
         display: 'flex', alignItems: 'center', gap: 8,
         width: '100%', padding: '7px 10px', border: 'none', borderRadius: 6,
         background: 'transparent', color: 'var(--dsw-alias-state-error-primary)',
+        font: 'inherit', fontSize: 13, textAlign: 'left', cursor: 'pointer',
+      },
+    }
+
+    const batchStyles = {
+      dialog: { ...styles.dialog, width: 'min(860px, calc(100vw - 48px))' },
+      searchRow: { display: 'flex', gap: 8, padding: '0 18px 10px' },
+      searchInput: {
+        flex: 1, height: 30, padding: '0 10px', borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit', fontSize: 12.5,
+      },
+      groupHeader: {
+        display: 'flex', alignItems: 'center', gap: 8,
+        padding: '10px 10px 4px',
+      },
+      groupTitle: {
+        fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 340,
+      },
+      groupCount: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' },
+      groupSpacer: { flex: 1 },
+      groupButton: {
+        height: 24, padding: '0 8px', borderRadius: 7,
+        border: '1px solid var(--dsw-alias-border-l1)', background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 11.5, cursor: 'pointer',
+      },
+      menuItemBatch: {
+        display: 'flex', alignItems: 'center', gap: 8,
+        width: '100%', padding: '7px 10px', border: 'none', borderRadius: 6,
+        background: 'transparent', color: 'var(--dsw-alias-label-primary)',
         font: 'inherit', fontSize: 13, textAlign: 'left', cursor: 'pointer',
       },
     }
@@ -731,6 +863,329 @@ window.__ModuleLoader__.load({
     }
 
     // ------------------------------------------------------------------
+    // 批量归档：页脚入口 + 选择面板 + 会话菜单入口
+    // ------------------------------------------------------------------
+
+    function BatchArchiveFooterAction(props) {
+      const t = translator(props)
+      const wide = Boolean(props.wide)
+      const style = wide
+        ? styles.footerButton
+        : { ...styles.footerButton, ...styles.footerButtonIconOnly }
+
+      return h('button', {
+        type: 'button',
+        style,
+        title: t('action.batchTooltip'),
+        'aria-label': t('action.batch'),
+        onClick: () => openBatch([]),
+      },
+        h(ArchiveGlyph, { size: 16 }),
+        wide ? h('span', null, t('action.batch')) : null,
+      )
+    }
+
+    function BatchArchivePanel(props) {
+      const t = translator(props)
+      const batch = useBatchState()
+      const [state, setState] = React.useState({ status: 'idle', items: [], error: null })
+      const [selected, setSelected] = React.useState(() => new Set())
+      const [query, setQuery] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [notice, setNotice] = React.useState(null)
+      const [confirmActive, setConfirmActive] = React.useState(null)
+
+      const refresh = React.useCallback(async () => {
+        setState(current => ({ ...current, status: 'loading', error: null }))
+        try {
+          const data = await request('sessions')
+          const items = Array.isArray(data.items) ? data.items : []
+          setState({ status: 'ready', items, error: null })
+          setSelected(previous => {
+            const ids = new Set(items.map(item => item.id))
+            return new Set([...previous].filter(id => ids.has(id)))
+          })
+        } catch (error) {
+          setState({ status: 'error', items: [], error: String(error?.message ?? error) })
+        }
+      }, [])
+
+      React.useEffect(() => {
+        if (!batch.open) return
+        setSelected(new Set(batch.focusIds || []))
+        setQuery('')
+        setNotice(null)
+        setConfirmActive(null)
+        refresh()
+      }, [batch.open])
+
+      React.useEffect(() => {
+        if (!batch.open) return undefined
+        const onKeyDown = event => {
+          if (event.key === 'Escape') {
+            if (confirmActive) setConfirmActive(null)
+            else closeBatch()
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [batch.open, confirmActive])
+
+      if (!batch.open) return null
+
+      const items = state.items
+      const needle = query.trim().toLowerCase()
+      const filtered = needle.length === 0
+        ? items
+        : items.filter(item =>
+          `${item.title || ''} ${item.workspaceTitle || ''} ${item.id}`.toLowerCase().includes(needle))
+
+      const groups = []
+      const groupIndex = new Map()
+      for (const item of filtered) {
+        const key = item.workspaceTitle || t('batch.unknownWorkspace')
+        let group = groupIndex.get(key)
+        if (!group) {
+          group = { title: key, items: [] }
+          groupIndex.set(key, group)
+          groups.push(group)
+        }
+        group.items.push(item)
+      }
+
+      const selectedIds = [...selected]
+      const allSelected = filtered.length > 0 && filtered.every(item => selected.has(item.id))
+
+      const toggle = id => {
+        setSelected(previous => {
+          const next = new Set(previous)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        })
+      }
+
+      const toggleGroup = group => {
+        const all = group.items.every(item => selected.has(item.id))
+        setSelected(previous => {
+          const next = new Set(previous)
+          for (const item of group.items) {
+            if (all) next.delete(item.id)
+            else next.add(item.id)
+          }
+          return next
+        })
+      }
+
+      const toggleAll = () => {
+        setSelected(previous => {
+          const next = new Set(previous)
+          for (const item of filtered) {
+            if (allSelected) next.delete(item.id)
+            else next.add(item.id)
+          }
+          return next
+        })
+      }
+
+      const finish = (message, tone) => setNotice({ message, tone })
+
+      const handleArchive = async (ids, stopActivity) => {
+        if (ids.length === 0 || busy) return
+        setBusy(true)
+        setNotice(null)
+        try {
+          const data = await request('archive', { ids, stopActivity: stopActivity === true })
+          const results = Array.isArray(data.results) ? data.results : []
+          const okIds = new Set(results.filter(result => result.ok).map(result => result.id))
+          const activeIds = Array.isArray(data.activeIds) ? data.activeIds : []
+          const failed = results.filter(result => !result.ok && result.error !== 'active')
+          setConfirmActive(null)
+          setState(current => ({ ...current, items: current.items.filter(item => !okIds.has(item.id)) }))
+          setSelected(previous => new Set([...previous].filter(id => !okIds.has(id))))
+          if (okIds.size > 0) finish(t('batch.archived', { n: okIds.size }), 'success')
+          if (activeIds.length > 0 && stopActivity !== true) {
+            setConfirmActive({ ids: activeIds })
+          } else if (failed.length > 0) {
+            const reasons = [...new Set(failed.map(result => String(result.error || 'unknown')))].slice(0, 2)
+            finish(t('batch.failed', { n: failed.length, reasons: reasons.join('；') }), 'warning')
+          }
+          if (okIds.size > 0) refresh()
+        } catch (error) {
+          finish(String(error?.message ?? error), 'error')
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const toneStyle = tone => {
+        if (tone === 'error') return { borderColor: 'var(--dsw-alias-state-error-primary)', color: 'var(--dsw-alias-state-error-primary)' }
+        if (tone === 'warning') return { borderColor: 'var(--dsw-alias-state-warn-primary)', color: 'var(--dsw-alias-state-warn-primary)' }
+        return { borderColor: 'var(--dsw-alias-state-success-primary)', color: 'var(--dsw-alias-state-success-primary)' }
+      }
+
+      const header = h('div', { style: styles.header },
+        h(ArchiveGlyph, { size: 17 }),
+        h('h2', { style: styles.headerTitle }, t('batch.title')),
+        h('span', { style: styles.headerMeta },
+          busy ? t('batch.loading') : `${t('batch.count', { n: items.length })} · ${t('batch.selected', { n: selectedIds.length })}`),
+        h('div', { style: styles.headerSpacer }),
+        h('button', {
+          type: 'button', style: styles.iconButton, title: t('batch.refresh'), 'aria-label': t('batch.refresh'),
+          onClick: () => refresh(), disabled: busy,
+        }, h(RefreshGlyph, { size: 15 })),
+        h('button', {
+          type: 'button', style: styles.iconButton, title: t('batch.close'), 'aria-label': t('batch.close'),
+          onClick: () => closeBatch(),
+        }, h(CloseGlyph, { size: 16 })),
+      )
+
+      const noticeNode = notice
+        ? h('div', { style: { ...styles.notice, ...toneStyle(notice.tone) }, role: 'status' }, notice.message)
+        : null
+
+      const confirmNode = confirmActive
+        ? h('div', { style: { ...styles.confirmBar, borderColor: 'var(--dsw-alias-state-warn-primary)' }, role: 'alertdialog' },
+          h('span', { style: styles.confirmText }, t('batch.activeConfirm', { n: confirmActive.ids.length })),
+          h('button', {
+            type: 'button', style: styles.primaryButton, disabled: busy,
+            onClick: () => handleArchive(confirmActive.ids, true),
+          }, t('batch.stopAndArchive')),
+          h('button', {
+            type: 'button', style: styles.textButton, disabled: busy,
+            onClick: () => setConfirmActive(null),
+          }, t('batch.cancel')),
+        )
+        : null
+
+      const searchRow = items.length > 0
+        ? h('div', { style: batchStyles.searchRow },
+          h('input', {
+            type: 'search', value: query, placeholder: t('batch.search'), 'aria-label': t('batch.search'),
+            style: batchStyles.searchInput,
+            onChange: event => setQuery(event.target.value),
+          }))
+        : null
+
+      let body
+      if (state.status === 'error') {
+        body = h('div', { style: styles.errorBox, role: 'alert' },
+          t('batch.loadError', { message: state.error }),
+          h('div', { style: { marginTop: 8 } },
+            h('button', { type: 'button', style: styles.smallButton, onClick: () => refresh() }, t('batch.retry'))))
+      } else if (state.status === 'loading' && items.length === 0) {
+        body = h('div', { style: styles.empty }, h('div', { style: styles.emptyHint }, t('batch.loading')))
+      } else if (items.length === 0) {
+        body = h('div', { style: styles.empty },
+          h(ArchiveGlyph, { size: 26, color: 'var(--dsw-alias-state-idle-primary)' }),
+          h('div', { style: styles.emptyTitle }, t('batch.empty')),
+          h('div', { style: styles.emptyHint }, t('batch.emptyHint')))
+      } else if (filtered.length === 0) {
+        body = h('div', { style: styles.empty }, h('div', { style: styles.emptyHint }, t('batch.empty')))
+      } else {
+        body = h('div', { style: styles.list, role: 'list' },
+          groups.map(group => h('div', { key: group.title },
+            h('div', { style: batchStyles.groupHeader },
+              h('span', { style: batchStyles.groupTitle, title: group.title }, group.title),
+              h('span', { style: batchStyles.groupCount }, t('batch.groupCount', { n: group.items.length })),
+              h('div', { style: batchStyles.groupSpacer }),
+              h('button', {
+                type: 'button', style: batchStyles.groupButton, disabled: busy,
+                onClick: () => toggleGroup(group),
+              }, t('batch.selectGroup')),
+            ),
+            group.items.map(item => h('div', {
+              key: item.id,
+              style: styles.row,
+              role: 'listitem',
+            },
+              h('input', {
+                type: 'checkbox', style: styles.checkbox,
+                checked: selected.has(item.id),
+                'aria-label': item.title || item.id,
+                onChange: () => toggle(item.id),
+              }),
+              h('div', { style: { minWidth: 0 } },
+                h('div', { style: styles.title, title: item.title || item.id }, item.title || item.id),
+                h('div', { style: styles.meta },
+                  item.eventCount ? h('span', { key: 'events' }, t('panel.events', { n: item.eventCount })) : null,
+                  item.createdAt ? h('span', { key: 'time' }, formatTime(item.createdAt)) : null,
+                ),
+              ),
+              h('div', { style: styles.actions }),
+            )),
+          )),
+        )
+      }
+
+      const footer = h('div', { style: styles.footer },
+        h('button', {
+          type: 'button', style: styles.smallButton, disabled: busy || filtered.length === 0,
+          onClick: toggleAll,
+        }, allSelected ? t('batch.selectNone') : t('batch.selectAll')),
+        h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
+          t('batch.selected', { n: selectedIds.length })),
+        h('div', { style: styles.footerSpacer }),
+        h('button', {
+          type: 'button',
+          style: selectedIds.length === 0 || busy
+            ? { ...styles.primaryButton, ...styles.disabled }
+            : styles.primaryButton,
+          disabled: busy || selectedIds.length === 0,
+          onClick: () => handleArchive(selectedIds, false),
+        }, h(ArchiveGlyph, { size: 13 }), t('batch.archive')),
+        h('button', {
+          type: 'button', style: styles.textButton, disabled: busy,
+          onClick: () => closeBatch(),
+        }, t('batch.close')),
+      )
+
+      return h('div', {
+        style: styles.backdrop,
+        role: 'presentation',
+        onMouseDown: event => { if (event.target === event.currentTarget) closeBatch() },
+      },
+        h('div', {
+          style: batchStyles.dialog,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': t('batch.title'),
+          onMouseDown: event => event.stopPropagation(),
+        },
+          header,
+          h('p', { style: styles.subtitle }, t('batch.subtitle')),
+          searchRow,
+          noticeNode,
+          confirmNode,
+          body,
+          footer,
+        ),
+      )
+    }
+
+    function BatchMenuRow(props) {
+      const t = translator(props)
+      const { sessionId } = props
+      const internals = props.useMenuOpenState ? props.useMenuOpenState() : [false, () => {}]
+      const setMenuOpen = typeof internals[1] === 'function' ? internals[1] : () => {}
+      const archived = typeof props.useWorkspaces === 'function'
+        ? props.useWorkspaces(snapshot => (snapshot.archivedSessionIds || []).includes(sessionId))
+        : false
+
+      if (archived) return null
+
+      return h('button', {
+        type: 'button',
+        role: 'menuitem',
+        style: batchStyles.menuItemBatch,
+        onClick: () => {
+          setMenuOpen(false)
+          openBatch([sessionId])
+        },
+      }, h(ArchiveGlyph, { size: 14 }), t('menu.batch'))
+    }
+
+    // ------------------------------------------------------------------
     // 会话行菜单项：已归档的会话多一个「彻底删除」
     // ------------------------------------------------------------------
 
@@ -776,6 +1231,13 @@ window.__ModuleLoader__.load({
           locale: NS,
         }, RecycleBinFooterAction))
 
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'recycle-bin.batch',
+          order: 10,
+          locale: NS,
+        }, BatchArchiveFooterAction))
+
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'recycle-bin.panel',
@@ -783,12 +1245,27 @@ window.__ModuleLoader__.load({
           locale: NS,
         }, RecycleBinPanel))
 
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'recycle-bin.batch-panel',
+          order: 31,
+          locale: NS,
+        }, BatchArchivePanel))
+
         ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
           name: 'sidebar.workspaces.session.menu.item',
           id: 'recycle-bin.purge-session',
           order: 700,
           locale: NS,
         }, PurgeMenuRow))
+
+        ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.menu.item',
+          id: 'recycle-bin.batch-session',
+          order: 720,
+          locale: NS,
+        }, BatchMenuRow))
+
       },
     }
   },

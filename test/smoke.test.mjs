@@ -53,6 +53,18 @@ test('市场素材是位图且声明在 screenshots.json', () => {
   assert.equal(icon.subarray(1, 4).toString('ascii'), 'PNG', '市场 icon 必须是位图')
 })
 
+test('批量归档功能已接线', () => {
+  const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.ok(host.includes("'/api/recycle-bin.sessions'"), 'Host 缺少 sessions 路由')
+  assert.ok(host.includes("'/api/recycle-bin.archive'"), 'Host 缺少 archive 路由')
+  assert.ok(host.includes('archiveSession'), 'Host 未调用 workspaceRegistry.archiveSession')
+  assert.ok(client.includes("request('sessions')"), 'Client 未请求 sessions')
+  assert.ok(client.includes("request('archive'"), 'Client 未请求 archive')
+  for (const key of ['batch.title', 'batch.archive', 'batch.activeConfirm', 'batch.stopAndArchive', 'menu.batch']) {
+    assert.ok(client.includes(`'${key}'`), `缺少文案 ${key}`)
+  }
+})
+
 test('Host 侧导出契约', async () => {
   const mod = await import('../index.js')
   assert.equal(typeof mod.apply, 'function')

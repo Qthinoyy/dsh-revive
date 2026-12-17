@@ -4,7 +4,8 @@
 
 ```
 侧边栏页脚「复活」按钮 ──► 会话复活面板 ──► 恢复 / 彻底删除 / 清空
-会话行「更多」菜单 ──► 在会话复活中查看…（打开面板并高亮该会话）
+侧边栏页脚「批量归档」按钮 ──► 批量归档面板 ──► 勾选会话 → 归档（运行中的先停止）
+会话行「更多」菜单 ──► 在会话复活中查看… / 批量归档…
 ```
 
 > 安装：`plugin_manager` → `install_bundle`，`target` 填包名 `@ouyangqiusheng/dsh-revive`，或指向本地 `.tgz` / 解压后的目录。
@@ -23,6 +24,10 @@ session files … the seam has no deletion API"）。归档会话一多，既占
   列出全部已归档会话（标题 / 工作区 / 日志大小 / 事件数 / 创建时间 / 日志丢失标记）
 - 多选批量**恢复**或**彻底删除**；单行也有恢复、删除按钮；可**清空回收站**
 - 已归档会话的会话行「更多」菜单多一项「在回收站中查看…」，点击打开面板并高亮对应行
+- **批量归档**：页脚第二个按钮打开批量归档面板，按工作区分组列出全部未归档会话，
+  支持搜索、全选/选本组；勾选后一次归档。正在运行的会话会被 Host 拒绝，面板随即询问
+  「停止并归档」——确认后带 `stopActivity` 重试
+- 会话行「更多」菜单多一项「批量归档…」，从当前会话直接进入批量归档面板并预选它
 - 中英文界面；跟随宿主主题变量（`--dsw-alias-*`），支持浅色/深色
 - 面板订阅归档集合变化自动刷新；彻底删除成功后自动刷新页面，以收敛侧边栏、会话目录与搜索索引
 
@@ -30,8 +35,8 @@ session files … the seam has no deletion API"）。归档会话一多，既占
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
-| Host | `index.js` | 通过 `ctx.connection.fetch.register` 在 Connection 的 `/api` exact Fetch 通道注册 5 条路由；读 `workspaceRegistry.archivedSessionIds` 与 `sessionPersistence.stat()`；恢复走 `workspaceRegistry.unarchiveSession()`；删除 = 删除会话日志目录 → `workspace.detachSession()` → 取消归档（任何一步失败都可安全重试） |
-| Client | `client.js` | `sidebar.footer.action` 页脚入口、`shell.overlay` 回收站面板、`sidebar.workspaces.session.menu.item` 菜单项；经 `useWorkspaces` 订阅 `archivedSessionIds` 自动刷新；请求相对路径 `api/recycle-bin.*`，优先 `window.__DSH_TRANSPORT__.fetch`（桌面 Electron 载体），否则同源 `fetch`（Web 载体） |
+| Host | `index.js` | 通过 `ctx.connection.fetch.register` 在 Connection 的 `/api` exact Fetch 通道注册 7 条路由；读 `workspaceRegistry.archivedSessionIds`、`sessionPersistence.list()` 与 `stat()`；恢复走 `workspaceRegistry.unarchiveSession()`；归档走 `workspaceRegistry.archiveSession()`（可选 `stopActivity`）；删除 = 删除会话日志目录 → `workspace.detachSession()` → 取消归档（任何一步失败都可安全重试） |
+| Client | `client.js` | `sidebar.footer.action` 两个入口（会话复活、批量归档）、`shell.overlay` 回收站面板与批量归档面板、`sidebar.workspaces.session.menu.item` 两个菜单项；经 `useWorkspaces` 订阅 `archivedSessionIds` 自动刷新；请求相对路径 `api/recycle-bin.*`，优先 `window.__DSH_TRANSPORT__.fetch`（桌面 Electron 载体），否则同源 `fetch`（Web 载体） |
 | 元数据 | `package.json` 的 `dsh.bundle.patch` + `dsh.client`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、`docs/DETAIL*.md` | Plugin Manager 的标题、描述、详情页与图标 |
 
 ### HTTP 接口
@@ -42,7 +47,9 @@ session files … the seam has no deletion API"）。归档会话一多，既占
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/recycle-bin.list` | 归档会话列表：`{ ok, items, count, totalBytes }`，`items` 里含标题、工作区、大小、事件数、创建时间 |
+| GET | `/api/recycle-bin.sessions` | 未归档会话列表（批量归档候选）：`{ ok, items, count }` |
 | GET | `/api/recycle-bin.health` | 自检：`{ ok, version, pid, archivedCount, routes, sample }` |
+| POST | `/api/recycle-bin.archive` | `{ ids: [...], stopActivity?: boolean }` 批量归档，返回 `{ ok, results, archived, activeIds }` |
 | POST | `/api/recycle-bin.restore` | `{ ids: [...] }` 取消归档，返回 `{ ok, results, restored }` |
 | POST | `/api/recycle-bin.purge` | `{ ids: [...] }` 彻底删除，返回 `{ ok, results, purged, reload }` |
 | POST | `/api/recycle-bin.empty` | 空 body，清空回收站（等于对全部归档 id 执行 purge），返回同 `purge` |

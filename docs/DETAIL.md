@@ -11,6 +11,7 @@ Collects archived conversations into one panel: title, workspace, log size and t
    - **Empty recycle bin**: deletes every archived conversation.
    Each row also has its own Restore and Delete buttons; rows with a missing log keep only Delete.
 3. A conversation row's More menu gains **Delete for good…** once the conversation is archived. Clicking it opens the recycle bin with that row highlighted (it does not scroll to it automatically).
+4. **Batch archive**: the second footer button opens a panel listing every *unarchived* conversation grouped by workspace (subagent and blank sessions excluded), with search, select-all and per-group selection. **Archive selected** archives them in one request. If some are running, the Host refuses those and the panel asks "stop and archive"; confirming retries with `stopActivity`. An unarchived conversation's More menu also offers **Batch archive…**, which opens the panel with that conversation preselected.
 
 ## Restore vs. delete
 
@@ -24,13 +25,16 @@ Deletion order: remove the session log directory first, then detach the session 
 
 ## Routes
 
-The panel talks to five JSON routes registered on the Harness Connection `/api` exact Fetch channel:
+The panels talk to seven JSON routes registered on the Harness Connection `/api` exact Fetch channel:
 
-`/api/recycle-bin.list` (GET), `/api/recycle-bin.health` (GET), `/api/recycle-bin.restore`,
-`/api/recycle-bin.purge` and `/api/recycle-bin.empty` (POST, body `{ ids: [...] }`; `empty` needs no
-body). The list route returns `{ ok, items, count, totalBytes }`; restore returns
-`{ ok, results, restored }`; purge returns `{ ok, results, purged, reload }`. An empty `ids` array
-yields HTTP 400; internal failures yield HTTP 500 with `ok: false`.
+`/api/recycle-bin.list`, `/api/recycle-bin.sessions` and `/api/recycle-bin.health` (GET),
+`/api/recycle-bin.restore`, `/api/recycle-bin.archive`, `/api/recycle-bin.purge` and
+`/api/recycle-bin.empty` (POST, body `{ ids: [...] }`; `empty` needs no body).
+The list route returns `{ ok, items, count, totalBytes }`; the unarchived list returns
+`{ ok, items, count }`; restore returns `{ ok, results, restored }`; batch archive returns
+`{ ok, results, archived, activeIds }` (`activeIds` were refused for running work and can be
+retried with `stopActivity: true`); purge returns `{ ok, results, purged, reload }`. An empty
+`ids` array yields HTTP 400; internal failures yield HTTP 500 with `ok: false`.
 
 ## Safety boundaries
 

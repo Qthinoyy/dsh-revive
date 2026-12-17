@@ -14,6 +14,13 @@
    单行右侧也有「恢复」「彻底删除」两个按钮；日志丢失的行只保留删除按钮。
 3. 会话行的「更多」菜单：已归档会话会多一项「在回收站中查看…」，点击打开回收站面板并高亮该行
    （不会自动滚动到它）。
+4. **批量归档**：侧边栏页脚的第二个按钮（「批量归档」）打开批量归档面板。面板按工作区分组
+   列出所有**未归档**会话（子代理会话、空白会话除外），支持搜索、全选、按组选择。
+   勾选后点「归档所选」：
+   - 没有运行中的工作：直接归档，面板提示「已归档 N 个会话」；
+   - 有会话正在运行：Host 会拒绝这些会话，面板随即询问「N 个会话正在运行，归档会先停止它们」，
+     确认后带 `stopActivity` 重试（与侧边栏原生「停止并归档」的含义一致）。
+   未归档会话的「更多」菜单里也有一项「批量归档…」，会打开同一面板并预选当前会话。
 
 ## 恢复与彻底删除的区别
 
@@ -32,10 +39,13 @@
 
 面板背后是五条 JSON 路由，注册在 Harness Connection 的 `/api` exact Fetch 通道上：
 
-`/api/recycle-bin.list`（GET）、`/api/recycle-bin.health`（GET）、
-`/api/recycle-bin.restore`、`/api/recycle-bin.purge`、`/api/recycle-bin.empty`（POST，body 为
-`{ ids: [...] }`，`empty` 不需要 body）。列表返回 `{ ok, items, count, totalBytes }`；
-恢复返回 `{ ok, results, restored }`；彻底删除返回 `{ ok, results, purged, reload }`。
+`/api/recycle-bin.list`、`/api/recycle-bin.sessions`、`/api/recycle-bin.health`（GET）、
+`/api/recycle-bin.restore`、`/api/recycle-bin.archive`、`/api/recycle-bin.purge`、
+`/api/recycle-bin.empty`（POST，body 为 `{ ids: [...] }`，`empty` 不需要 body）。
+列表返回 `{ ok, items, count, totalBytes }`；未归档列表返回 `{ ok, items, count }`；
+恢复返回 `{ ok, results, restored }`；批量归档返回 `{ ok, results, archived, activeIds }`
+（`activeIds` 是被运行中工作拒绝、可用 `stopActivity: true` 重试的会话）；
+彻底删除返回 `{ ok, results, purged, reload }`。
 `ids` 为空时返回 HTTP 400，内部异常返回 HTTP 500 且 `ok: false`。
 
 ## 安全边界

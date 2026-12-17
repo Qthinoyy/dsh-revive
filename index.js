@@ -5,8 +5,10 @@
  *
  *   相对路由（浏览器）                      说明
  *   api/recycle-bin.list      GET   列出归档会话（标题 / 工作区 / 大小 / 时间）
+ *   api/recycle-bin.sessions  GET   列出尚未归档的会话（批量归档的候选）
  *   api/recycle-bin.health    GET   自检（版本、归档数量、样例快照）
  *   api/recycle-bin.restore   POST  取消归档（恢复）
+ *   api/recycle-bin.archive   POST  批量归档（可要求先停止运行中的工作）
  *   api/recycle-bin.purge     POST  彻底删除（取消归档 → 解除工作区归属 → 删除会话日志目录）
  *   api/recycle-bin.empty     POST  清空回收站
  *
@@ -20,12 +22,14 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-const VERSION = '1.0.0'
+const VERSION = '1.2.0'
 const TITLE_LIMIT = 80
 const ROUTES = {
   list: '/api/recycle-bin.list',
+  sessions: '/api/recycle-bin.sessions',
   health: '/api/recycle-bin.health',
   restore: '/api/recycle-bin.restore',
+  archive: '/api/recycle-bin.archive',
   purge: '/api/recycle-bin.purge',
   empty: '/api/recycle-bin.empty',
 }
@@ -69,6 +73,25 @@ export function apply(ctx) {
       return errorResponse(error)
     }
   }), 'dsh-recycle-bin: restore route')
+
+  ctx.effect(route(ROUTES.sessions, ['GET'], async () => {
+    try {
+      return jsonResponse(200, { ok: true, ...(await listOpenSessions(ctx, titleCache)) })
+    } catch (error) {
+      return errorResponse(error)
+    }
+  }), 'dsh-recycle-bin: sessions route')
+
+  ctx.effect(route(ROUTES.archive, ['POST'], async request => {
+    try {
+      const body = await readJson(request)
+      const ids = normalizeIds(body?.ids)
+      if (ids.length === 0) return jsonResponse(400, { ok: false, error: 'ids' })
+      return jsonResponse(200, await archive(ctx, ids, titleCache, body?.stopActivity === true))
+    } catch (error) {
+      return errorResponse(error)
+    }
+  }), 'dsh-recycle-bin: archive route')
 
   ctx.effect(route(ROUTES.purge, ['POST'], async request => {
     try {
@@ -193,6 +216,50 @@ async function listArchived(ctx, titleCache) {
   return { items, count: items.length, totalBytes }
 }
 
+/** 尚未归档的会话：批量归档面板的候选列表。 */
+async function listOpenSessions(ctx, titleCache) {
+  const archived = new Set(archivedIds(ctx))
+  const workspaces = safeWorkspaces(ctx)
+  const owners = new Map()
+  for (const workspace of workspaces) {
+    for (const sessionId of workspace.sessionIds ?? []) {
+      if (!owners.has(sessionId)) owners.set(sessionId, workspace)
+    }
+  }
+
+  let snapshots = []
+  try {
+    snapshots = await ctx.sessionPersistence.list()
+  } catch {
+    snapshots = []
+  }
+
+  const items = []
+  for (const snapshot of snapshots) {
+    const id = snapshot?.header?.id
+    if (!id || archived.has(id)) continue
+    // 子代理会话不在侧边栏出现，也不参与批量归档。
+    if (snapshot.header?.origin === 'subagent') continue
+    // 空白会话没有可归档的内容。list() 快照不一定带 eventCount，
+    // 只有明确拿到 0 时才跳过（未物化的空白会话通常根本不在 list() 里）。
+    if (typeof snapshot.eventCount === 'number' && snapshot.eventCount === 0) continue
+
+    const owner = owners.get(id) ?? ownerByCwd(workspaces, snapshot.header?.cwd)
+    items.push({
+      id,
+      title: await resolveTitle(ctx, snapshot, titleCache),
+      workspaceId: owner?.id ?? null,
+      workspaceTitle: owner?.title ?? null,
+      cwd: snapshot.header?.cwd ?? null,
+      createdAt: snapshot.header?.createdAt ?? null,
+      eventCount: snapshot.eventCount ?? 0,
+    })
+  }
+
+  items.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+  return { items, count: items.length }
+}
+
 function safeWorkspaces(ctx) {
   try {
     return [...ctx.workspaceRegistry.list()]
@@ -309,6 +376,48 @@ async function restore(ctx, ids) {
     }
   }
   return { ok: true, results, restored: results.filter(result => result.ok).length }
+}
+
+/**
+ * 批量归档。默认先按「不允许运行中的工作」尝试；被拒的会话会以
+ * error:'active' 连同 activity 一起返回，由客户端询问用户是否停止后
+ * 带 stopActivity:true 重试。
+ */
+async function archive(ctx, ids, titleCache, stopActivity) {
+  const archived = new Set(archivedIds(ctx))
+  const results = []
+
+  for (const id of ids) {
+    if (archived.has(id)) {
+      results.push({ id, ok: false, error: 'already-archived' })
+      continue
+    }
+    try {
+      await ctx.workspaceRegistry.archiveSession(id, stopActivity ? { stopActivity: true } : {})
+      titleCache.delete(id)
+      results.push({ id, ok: true })
+    } catch (error) {
+      const active = error?.name === 'WorkspaceActiveSessionError'
+      results.push({
+        id,
+        ok: false,
+        error: active ? 'active' : String(error?.message ?? error),
+        activity: active
+          ? (Array.isArray(error.activity) ? error.activity : [])
+            .map(entry => entry?.kind)
+            .filter(kind => typeof kind === 'string')
+          : undefined,
+      })
+    }
+  }
+
+  const activeIds = results.filter(result => !result.ok && result.error === 'active').map(result => result.id)
+  return {
+    ok: true,
+    results,
+    archived: results.filter(result => result.ok).length,
+    activeIds,
+  }
 }
 
 async function purge(ctx, ids, titleCache) {
