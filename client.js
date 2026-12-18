@@ -39,10 +39,11 @@ window.__ModuleLoader__.load({
       'panel.confirm': '确认删除',
       'panel.cancel': '取消',
       'panel.restored': '已恢复 {n} 个会话',
+      'panel.restorePartial': '已恢复 {n} 个，{failed} 个失败：{reasons}',
       'panel.deleted': '已彻底删除 {n} 个会话，正在刷新界面…',
       'panel.deletedTombstone': '已彻底删除 {n} 个会话的日志；其中 {m} 个在本次运行中仍被 DSH 留在内存里，已隐藏，重启 DSH 后彻底消失。',
       'panel.deletedPartial': '已删除 {n} 个，{failed} 个失败：{reasons}',
-      'panel.failed': '{n} 个操作失败',
+      'panel.deletedPartialTombstone': '已删除 {n} 个、{failed} 个失败（{reasons}）；其中 {m} 个仍被 DSH 留在内存里，已隐藏，重启 DSH 后彻底消失。',
       'panel.loadError': '读取回收站失败：{message}',
       'panel.retry': '重试',
       'menu.open': '在回收站中查看…',
@@ -103,10 +104,11 @@ window.__ModuleLoader__.load({
       'panel.confirm': 'Delete for good',
       'panel.cancel': 'Cancel',
       'panel.restored': 'Restored {n} conversation(s)',
+      'panel.restorePartial': 'Restored {n}, {failed} failed: {reasons}',
       'panel.deleted': 'Deleted {n} conversation(s); refreshing…',
       'panel.deletedTombstone': 'Deleted the logs of {n} conversation(s); {m} are still held in memory by this DSH run, hidden until the next restart.',
       'panel.deletedPartial': 'Deleted {n}, {failed} failed: {reasons}',
-      'panel.failed': '{n} operation(s) failed',
+      'panel.deletedPartialTombstone': 'Deleted {n}, {failed} failed ({reasons}); {m} are still held in memory by this DSH run, hidden until the next restart.',
       'panel.loadError': 'Could not read the recycle bin: {message}',
       'panel.retry': 'Retry',
       'menu.open': 'Open in recycle bin…',
@@ -648,7 +650,12 @@ window.__ModuleLoader__.load({
           setSelected(previous => new Set([...previous].filter(id => !restored.has(id))))
           setConfirm(null)
           if (failed.length > 0) {
-            finish(t('panel.failed', { n: failed.length }), 'warning')
+            const reasons = [...new Set(failed.map(result => String(result.error || 'unknown')))].slice(0, 2)
+            finish(t('panel.restorePartial', {
+              n: restored.size,
+              failed: failed.length,
+              reasons: reasons.join('；') || 'unknown',
+            }), 'warning')
           } else {
             finish(t('panel.restored', { n: restored.size }), 'success')
           }
@@ -679,11 +686,17 @@ window.__ModuleLoader__.load({
           setSelected(previous => new Set([...previous].filter(id => !purgedIds.has(id))))
           if (failed.length > 0) {
             const reasons = [...new Set(failed.map(result => String(result.error || 'unknown')))].slice(0, 2)
-            finish(t('panel.deletedPartial', {
+            const params = {
               n: purged,
               failed: failed.length,
               reasons: reasons.join('；') || 'unknown',
-            }), 'warning')
+              m: tombstoned,
+            }
+            if (tombstoned > 0) {
+              finish(t('panel.deletedPartialTombstone', params), 'warning')
+            } else {
+              finish(t('panel.deletedPartial', params), 'warning')
+            }
           } else {
             if (tombstoned > 0) {
               finish(t('panel.deletedTombstone', { n: purged, m: tombstoned }), 'warning')
@@ -693,7 +706,10 @@ window.__ModuleLoader__.load({
           }
           if (purgedIds.size > 0 && data.reload) {
             // 会话目录已经删除：刷新页面让侧边栏、会话目录与搜索索引重新对齐。
-            window.setTimeout(() => { window.location.reload() }, 900)
+            window.setTimeout(() => {
+              setBusy(false)
+              window.location.reload()
+            }, 2000)
             return
           }
           setBusy(false)

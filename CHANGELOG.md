@@ -1,5 +1,37 @@
 # 变更记录
 
+## 1.2.2 — 2026-12-18
+
+1.2.1 修复后的独立审计加固 + 文档纠偏。
+
+- **墓碑禁止原生取消归档**：新增 `workspace/session-unarchiving` 监听器；若条目是墓碑
+  （已归档 + 仍活在内存 + `stat` 明确无日志），`unarchiveSession` 被拒绝，不会再掉回「未分组」。
+  有日志的归档会话不受影响；原生界面只保持归档、不弹提示（仅控制台 warn），文档已如实说明。
+- **`stat()` 异常不再当“无日志”**：仅 `stat` 明确返回 `undefined` 才按缺失处理。`stat` 抛错
+  （IO/格式问题）时：回收站列表/健康检查跳过该条，purge/restore 返回 `stat: …` 让用户重试且不改
+  任何状态，`reconcileArchives` 不清理、不重归档。
+- **未物化会话**（`stat` 有快照但无 `location.path`）：purge 返回 `not-materialized`，不再假装
+  删除成功或把墓碑写进回收站仍可见的状态；恢复/隐藏逻辑不受影响。
+- **reconcile 更保守**：自愈旧版幽灵只处理普通会话（`header.origin === undefined`），跳过
+  subagent/side；`stat` 异常跳过；仍要求 live + 无日志 + 不在任何工作区 + `seq > 0`。
+- **health**：新增 `tombstones` 计数；`sample` 取第一条有日志的归档快照（不再被墓碑占位成 null）。
+- **client**：新增 `panel.deletedPartialTombstone`，同时有失败与墓碑时合并提示，不再漏墓碑说明。
+- **文档**：README / DETAIL.zh / DETAIL.md / INSTALL.md / locale 描述同步——删除流程改为
+  「删日志 → 逐工作区解绑 → 按内存态取消归档或留墓碑」；修掉「日志丢失行」「先取消归档」
+  「五条路由」「会被提示」等过期说法；INSTALL.md 按当前包名/批量归档/墓碑/DSH 版本重写；
+  补 `stat: …`、`not-materialized`、`tombstones` 字段说明。
+- **P2 顺手加固**：`reconcileArchives` 只跳过 `origin === 'subagent' | 'side'`（`rewind` 等普通可见来源
+  也会自愈），`stat` 失败记 warn；`purge` 决定归档标记前重查一次 live（TOCTOU），sessions 服务不可用时
+  保守留墓碑；`reconcile` 等 sessions 服务超时放弃时记 warn；`restore` 失败提示带具体原因
+  （`panel.restorePartial`）；删除后刷新延时 900ms→2000ms，刷新回调先复位 busy；移除未使用的
+  `panel.failed` 文案。
+- **文档口径补齐**：墓碑在「全部会话（显示已归档）/仅看已归档」中归在「未分组」分组下；`stat`
+  不可读条目同样不展示、不被对账处理、保持归档；`health.archivedCount` 含墓碑与不可读项、
+  `tombstones` 只计 `stat` 明确 undefined；卸载不删数据但重新启用时对账会清墓碑；INSTALL 实测版本
+  口径收紧为 0.3.0-rc.2 / 0.3.0-rc.4。
+- 冒烟测试增至 11 项：VERSION 与 package.json 一致、墓碑/对账/归档监听/合并提示接线、无调试残留
+  （`TEMP-VERIFY`/`SMOKE|`/`document.title=`）、说明文档与 locale 描述一致性。
+
 ## 1.2.1 — 2026-12-18
 
 修复「彻底删除后会话跑到未分组」。

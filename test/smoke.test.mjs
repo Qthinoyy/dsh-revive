@@ -67,14 +67,59 @@ test('批量归档功能已接线', () => {
 
 test('彻底删除的墓碑与对账逻辑已接线', () => {
   const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  for (const needle of ['tombstone', 'reconcileArchives', 'log-missing', 'await workspace.detachSession(id)']) {
+  for (const needle of ['tombstone', 'reconcileArchives', 'log-missing', 'await workspace.detachSession(id)',
+    'workspace/session-unarchiving', 'not-materialized']) {
     assert.ok(host.includes(needle), `Host 缺少 ${needle}`)
   }
   assert.ok(!host.includes('workspace.sessionIds ?? []).includes(id)'), 'detach 不应再依赖过滤后的 sessionIds')
   assert.ok(client.includes("'panel.deletedTombstone'"), 'Client 缺少墓碑提示文案')
+  assert.ok(client.includes("'panel.deletedPartialTombstone'"), 'Client 缺少合并失败+墓碑提示文案')
+})
+
+test('VERSION 与 package.json 一致', () => {
+  const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.ok(host.includes(`const VERSION = '${pkg.version}'`), `Host VERSION 应等于 ${pkg.version}`)
 })
 
 test('Host 侧导出契约', async () => {
   const mod = await import('../index.js')
   assert.equal(typeof mod.apply, 'function')
+})
+
+test('发布物无调试残留与关键防御接线', () => {
+  const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  for (const [name, src] of [['index.js', host], ['client.js', client]]) {
+    assert.ok(!/TEMP-VERIFY|SMOKE\||document\.title\s*=/.test(src), `${name} 含调试残留`)
+  }
+  for (const needle of [
+    "ctx.on('workspace/session-unarchiving'",
+    'if (snapshot) return',
+    "error: 'not-materialized'",
+    'reconcile could not stat',
+    'sessions service not ready after retries',
+    'archivedCount: ids.length,',
+    'tombstones,',
+  ]) {
+    assert.ok(host.includes(needle), `Host 缺少防御接线: ${needle}`)
+  }
+  for (const key of ['panel.restorePartial', 'panel.deletedTombstone', 'panel.deletedPartialTombstone']) {
+    assert.ok(client.includes(`'${key}'`), `Client 缺少文案 ${key}`)
+  }
+  assert.ok(!client.includes("'panel.failed'"), 'panel.failed 已被 restorePartial 替代，应为无未使用 key')
+})
+
+test('说明文档与 locale 描述与墓碑行为一致', () => {
+  const read = rel => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+  const readme = read('README.md')
+  for (const needle of ['tombstones', 'not-materialized', 'log-missing', 'stat: …', '未分组']) {
+    assert.ok(readme.includes(needle), `README 缺少 ${needle}`)
+  }
+  assert.ok(!readme.includes('先取消归档'), 'README 仍含旧删除顺序')
+  const zhDetail = read('docs/DETAIL.zh.md')
+  assert.ok(zhDetail.includes('七条 JSON 路由') && !zhDetail.includes('五条 JSON 路由'), 'DETAIL.zh 路由数应为七条')
+  assert.ok(zhDetail.includes('未分组') && zhDetail.includes('stat: …'), 'DETAIL.zh 缺少分组/stat 说明')
+  const zhMeta = JSON.parse(read('locale/zh.json')).meta.description
+  const enMeta = JSON.parse(read('locale/en.json')).meta.description
+  assert.ok(zhMeta.includes('墓碑') && !zhMeta.includes('先取消归档'), 'zh 描述与墓碑行为不符')
+  assert.ok(enMeta.includes('tombstone') && enMeta.includes('restart'), 'en 描述与墓碑行为不符')
 })

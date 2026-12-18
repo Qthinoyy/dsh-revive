@@ -22,7 +22,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-const VERSION = '1.2.0'
+const VERSION = '1.2.2'
 const TITLE_LIMIT = 80
 const ROUTES = {
   list: '/api/recycle-bin.list',
@@ -49,7 +49,11 @@ export function apply(ctx) {
       if (cancelled) return
       const liveSessions = ctx.get('sessions')
       if (!liveSessions?.list) {
-        if (++tries < 12) setTimeout(tick, 500)
+        if (++tries < 12) {
+          setTimeout(tick, 500)
+        } else {
+          ctx.logger?.warn?.('recycle-bin: sessions service not ready after retries; archive reconcile skipped')
+        }
         return
       }
       reconcileArchives(ctx, liveSessions).catch(error => {
@@ -62,6 +66,28 @@ export function apply(ctx) {
       clearTimeout(timer)
     }
   }, 'dsh-recycle-bin: reconcile archives')
+
+  // 墓碑保护：已被彻底删除、但仍活在本次运行内存里的会话（日志已不存在），
+  // 禁止被原生「取消归档」重新放回列表——否则它会再次落进「未分组」。
+  // 真正有日志的归档会话不受影响；插件自己的 restore 会先校验日志，不会走到这。
+  ctx.on('workspace/session-unarchiving', async ({ sessionId }) => {
+    if (!archivedIds(ctx).includes(sessionId)) return
+    const liveSessions = ctx.get('sessions')
+    const live = Boolean(liveSessions?.get?.(sessionId) || ctx.get('agents')?.get?.(sessionId))
+    if (!live) return
+    let snapshot
+    try {
+      snapshot = await ctx.sessionPersistence.stat(sessionId)
+    } catch {
+      // 无法判断时放行，避免误拦正常的取消归档。
+      return
+    }
+    if (snapshot) return
+    throw new Error(
+      '已彻底删除的会话无法取消归档：日志文件不存在；重启 DSH 后它会自动从列表消失。 '
+      + '/ This conversation was deleted for good: its log is gone (restart DSH to clear it).',
+    )
+  })
 
   const route = (path, methods, handler) => () => ctx.connection.fetch.register({
     path,
@@ -202,12 +228,15 @@ async function listArchived(ctx, titleCache) {
     let snapshot
     try {
       snapshot = await ctx.sessionPersistence.stat(id)
-    } catch {
-      snapshot = undefined
+    } catch (error) {
+      // stat 抛错（IO/格式问题）不等于日志不存在：不把它当墓碑，仅跳过本次展示。
+      ctx.logger?.warn?.('recycle-bin: stat failed for archived %s: %s', id, String(error?.message ?? error))
+      continue
     }
 
-    // 墓碑：日志已删、但被本次运行的 DSH 留在内存里的已归档会话。它仍然保留
-    // 归档标记以从侧边栏隐藏；回收站列表不再展示（重启对账时自动移除标记）。
+    // 墓碑：日志已删（stat 明确返回 undefined）、但被本次运行的 DSH 留在内存里的
+    // 已归档会话。它仍然保留归档标记以从侧边栏隐藏；回收站列表不再展示
+    // （重启对账时自动移除标记）。未物化但有快照的会话照常展示。
     if (!snapshot) continue
 
     const item = { id }
@@ -388,8 +417,9 @@ async function restore(ctx, ids) {
     let snapshot
     try {
       snapshot = await ctx.sessionPersistence.stat(id)
-    } catch {
-      snapshot = undefined
+    } catch (error) {
+      results.push({ id, ok: false, error: `stat: ${String(error?.message ?? error)}` })
+      continue
     }
     if (!snapshot) {
       results.push({ id, ok: false, error: 'log-missing' })
@@ -462,15 +492,18 @@ async function purge(ctx, ids, titleCache) {
     let snapshot
     try {
       snapshot = await ctx.sessionPersistence.stat(id)
-    } catch {
-      // stat 失败（损坏/不可读）也继续：清掉归档与归属仍能把这个条目处理掉。
-      snapshot = undefined
+    } catch (error) {
+      // stat 抛错无法证明日志不存在，也不该冒险删/取消归档：报错让用户重试。
+      results.push({ id, ok: false, error: `stat: ${String(error?.message ?? error)}` })
+      continue
     }
 
-    // 会话是否仍活在本次运行的 DSH 内存里：打开过/恢复过的会话会一直留在
-    // Session store 与 Agent 表里，归档只停工作并不驱逐它们。DSH 没有给插件
-    // 驱逐内存会话的公开 API，所以删除后必须区别对待（见下方墓碑处理）。
-    const isLive = Boolean(liveSessions?.get?.(id) || liveAgents?.get?.(id))
+    // 未物化（尚无磁盘日志）的会话没有可删的文件；也不能假装删成功。
+    if (snapshot && !snapshot.location?.path) {
+      results.push({ id, ok: false, error: 'not-materialized' })
+      continue
+    }
+
     const warnings = []
 
     // 顺序：先删日志 → 再解除归属 → 最后处理归档标记。
@@ -504,6 +537,13 @@ async function purge(ctx, ids, titleCache) {
     // DSH 的会话列表 = 磁盘会话 ∪ 内存会话；若此时取消归档，列表仍会返回它，
     // 而工作区归属已解除 → 它会跑到“未分组”。保留归档标记后默认视图把它隐藏；
     // 重启后内存会话消失，启动对账（reconcileArchives）会自动移除墓碑 id。
+    // 会话是否仍活在本次运行的 DSH 内存里：打开过/恢复过的会话会一直留在
+    // Session store 与 Agent 表里，归档只停工作并不驱逐它们。DSH 没有给插件
+    // 驱逐内存会话的公开 API，所以删除后必须区别对待（见上方墓碑说明）。
+    // 决定前再查一次（TOCTOU）：删除过程中会话可能被并发恢复/打开；
+    // sessions 服务不可用时保守保留归档标记，避免把幽灵放进「未分组」。
+    const isLive = liveSessions === undefined
+      || Boolean(liveSessions.get?.(id) || liveAgents?.get?.(id))
     let tombstone = false
     if (isLive) {
       tombstone = true
@@ -550,8 +590,9 @@ async function reconcileArchives(ctx, liveSessions) {
     let snapshot
     try {
       snapshot = await ctx.sessionPersistence.stat(id)
-    } catch {
-      snapshot = undefined
+    } catch (error) {
+      ctx.logger?.warn?.('recycle-bin: reconcile stat failed for %s: %s', id, String(error?.message ?? error))
+      continue
     }
     if (snapshot || isLive(id)) continue
     try {
@@ -569,12 +610,18 @@ async function reconcileArchives(ctx, liveSessions) {
   for (const session of liveSessions.list()) {
     const id = session?.id
     if (!id || archived.has(id) || account.has(id)) continue
+    // 只跳过子代理/侧会话（本身不出现在侧边栏，且可能仍在工作）；其它来源
+    // （例如 rewind）按普通可列出会话来处理。
+    const origin = session.header?.origin
+    if (origin === 'subagent' || origin === 'side') continue
     if ((Number(session.seq) || 0) === 0) continue
     let snapshot
     try {
       snapshot = await ctx.sessionPersistence.stat(id)
-    } catch {
-      snapshot = undefined
+    } catch (error) {
+      // 判断不了就不动它，避免把 stat 瞬时失败的正常会话误打成墓碑。
+      ctx.logger?.warn?.('recycle-bin: reconcile could not stat %s: %s', id, String(error?.message ?? error))
+      continue
     }
     if (snapshot) continue
     try {
@@ -632,12 +679,27 @@ async function removeSessionStorage(id, filePath) {
 
 async function health(ctx) {
   const ids = archivedIds(ctx)
-  const sample = ids.length > 0 ? await ctx.sessionPersistence.stat(ids[0]) : undefined
+  let sample
+  let tombstones = 0
+  for (const id of ids) {
+    let snapshot
+    try {
+      snapshot = await ctx.sessionPersistence.stat(id)
+    } catch {
+      continue
+    }
+    if (!snapshot) {
+      tombstones += 1
+      continue
+    }
+    if (sample === undefined) sample = snapshot
+  }
   return {
     ok: true,
     version: VERSION,
     pid: process.pid,
     archivedCount: ids.length,
+    tombstones,
     routes: Object.values(ROUTES),
     sample: sample
       ? {
