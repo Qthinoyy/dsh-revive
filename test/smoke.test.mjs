@@ -65,6 +65,15 @@ test('批量归档功能已接线', () => {
   }
 })
 
+test('彻底删除的墓碑与对账逻辑已接线', () => {
+  const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  for (const needle of ['tombstone', 'reconcileArchives', 'log-missing', 'await workspace.detachSession(id)']) {
+    assert.ok(host.includes(needle), `Host 缺少 ${needle}`)
+  }
+  assert.ok(!host.includes('workspace.sessionIds ?? []).includes(id)'), 'detach 不应再依赖过滤后的 sessionIds')
+  assert.ok(client.includes("'panel.deletedTombstone'"), 'Client 缺少墓碑提示文案')
+})
+
 test('Host 侧导出契约', async () => {
   const mod = await import('../index.js')
   assert.equal(typeof mod.apply, 'function')

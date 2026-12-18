@@ -40,6 +40,29 @@ export const inject = ['connection', 'workspaceRegistry', 'sessionPersistence']
 export function apply(ctx) {
   const titleCache = new Map()
 
+  // 启动/重载后对账：清理陈旧墓碑，并把旧版本遗留在内存里的“已删幽灵”重新归档隐藏。
+  // 等 sessions 服务就绪再跑（最多重试 ~6 秒）。
+  ctx.effect(() => {
+    let cancelled = false
+    let tries = 0
+    const tick = () => {
+      if (cancelled) return
+      const liveSessions = ctx.get('sessions')
+      if (!liveSessions?.list) {
+        if (++tries < 12) setTimeout(tick, 500)
+        return
+      }
+      reconcileArchives(ctx, liveSessions).catch(error => {
+        ctx.logger?.warn?.('recycle-bin: reconcile archives failed: %s', String(error?.message ?? error))
+      })
+    }
+    const timer = setTimeout(tick, 1200)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, 'dsh-recycle-bin: reconcile archives')
+
   const route = (path, methods, handler) => () => ctx.connection.fetch.register({
     path,
     methods,
@@ -176,25 +199,18 @@ async function listArchived(ctx, titleCache) {
 
   const items = []
   for (const id of ids) {
-    const item = { id }
     let snapshot
     try {
       snapshot = await ctx.sessionPersistence.stat(id)
-    } catch (error) {
-      item.error = String(error?.message ?? error)
+    } catch {
+      snapshot = undefined
     }
 
-    if (!snapshot) {
-      item.missing = true
-      item.title = null
-      item.workspaceTitle = null
-      item.sizeBytes = 0
-      item.eventCount = 0
-      item.createdAt = null
-      items.push(item)
-      continue
-    }
+    // 墓碑：日志已删、但被本次运行的 DSH 留在内存里的已归档会话。它仍然保留
+    // 归档标记以从侧边栏隐藏；回收站列表不再展示（重启对账时自动移除标记）。
+    if (!snapshot) continue
 
+    const item = { id }
     item.missing = false
     item.createdAt = snapshot.header?.createdAt ?? null
     item.cwd = snapshot.header?.cwd ?? null
@@ -368,6 +384,17 @@ async function restore(ctx, ids) {
       results.push({ id, ok: false, error: 'not-archived' })
       continue
     }
+    // 墓碑/日志已丢失的条目没有可恢复的内容：不能把幽灵会话放回侧边栏。
+    let snapshot
+    try {
+      snapshot = await ctx.sessionPersistence.stat(id)
+    } catch {
+      snapshot = undefined
+    }
+    if (!snapshot) {
+      results.push({ id, ok: false, error: 'log-missing' })
+      continue
+    }
     try {
       await ctx.workspaceRegistry.unarchiveSession(id)
       results.push({ id, ok: true })
@@ -423,6 +450,8 @@ async function archive(ctx, ids, titleCache, stopActivity) {
 async function purge(ctx, ids, titleCache) {
   const archived = new Set(archivedIds(ctx))
   const workspaces = safeWorkspaces(ctx)
+  const liveSessions = ctx.get('sessions')
+  const liveAgents = ctx.get('agents')
   const results = []
 
   for (const id of ids) {
@@ -438,13 +467,14 @@ async function purge(ctx, ids, titleCache) {
       snapshot = undefined
     }
 
+    // 会话是否仍活在本次运行的 DSH 内存里：打开过/恢复过的会话会一直留在
+    // Session store 与 Agent 表里，归档只停工作并不驱逐它们。DSH 没有给插件
+    // 驱逐内存会话的公开 API，所以删除后必须区别对待（见下方墓碑处理）。
+    const isLive = Boolean(liveSessions?.get?.(id) || liveAgents?.get?.(id))
     const warnings = []
 
-    // 顺序：先删日志 → 再解除归属 → 最后取消归档。
-    // 前一步失败时，局面完全不变，可以安全重试；反过来（先取消归档）一旦
-    // 删文件失败，会话已经离开归档集合与工作区，插件就再也找不到它了。
-    // 若在“删完日志、未取消归档”之间崩溃，下次列表会把它标成“日志已丢失”，
-    // 再次执行删除即可自愈（unarchive 对未知 id 幂等）。
+    // 顺序：先删日志 → 再解除归属 → 最后处理归档标记。
+    // 前提日志删除失败时，归属与归档都没动，局面可安全重试。
     if (snapshot?.location?.path) {
       try {
         await removeSessionStorage(id, snapshot.location.path)
@@ -460,26 +490,99 @@ async function purge(ctx, ids, titleCache) {
       }
     }
 
+    // 逐工作区调用 detachSession（契约保证幂等）。不能走 workspace.sessionIds
+    // 过滤后的视图：日志已删后该视图会把 id 隐藏掉，持久记录里的归属就清不掉了。
     for (const workspace of workspaces) {
       try {
-        if ((workspace.sessionIds ?? []).includes(id)) await workspace.detachSession(id)
+        await workspace.detachSession(id)
       } catch (error) {
         warnings.push(`detach: ${String(error?.message ?? error)}`)
       }
     }
 
-    try {
-      await ctx.workspaceRegistry.unarchiveSession(id)
-    } catch (error) {
-      warnings.push(`unarchive: ${String(error?.message ?? error)}`)
+    // 关键：会话还活在内存里时保留归档标记（“墓碑”），不要取消归档。
+    // DSH 的会话列表 = 磁盘会话 ∪ 内存会话；若此时取消归档，列表仍会返回它，
+    // 而工作区归属已解除 → 它会跑到“未分组”。保留归档标记后默认视图把它隐藏；
+    // 重启后内存会话消失，启动对账（reconcileArchives）会自动移除墓碑 id。
+    let tombstone = false
+    if (isLive) {
+      tombstone = true
+    } else {
+      try {
+        await ctx.workspaceRegistry.unarchiveSession(id)
+      } catch (error) {
+        warnings.push(`unarchive: ${String(error?.message ?? error)}`)
+      }
     }
 
     titleCache.delete(id)
-    results.push({ id, ok: true, filesDeleted: Boolean(snapshot?.location?.path), warnings })
+    results.push({
+      id,
+      ok: true,
+      filesDeleted: Boolean(snapshot?.location?.path),
+      ...(tombstone ? { tombstone: true } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    })
   }
 
   const purged = results.filter(result => result.ok).length
-  return { ok: true, results, purged, reload: purged > 0 }
+  return {
+    ok: true,
+    results,
+    purged,
+    tombstones: results.filter(result => result.ok && result.tombstone).length,
+    reload: purged > 0,
+  }
+}
+
+/**
+ * 启动/重载时的归档对账。
+ *  1. 清理墓碑：归档集合里既没有持久化日志、也不在内存里的 id → 取消归档。
+ *  2. 自愈旧版本遗留：仍活在内存、磁盘日志已没、不在任何工作区、仍未归档且
+ *     有事件的会话 → 重新归档（保留墓碑），避免它们落在“未分组”。
+ */
+async function reconcileArchives(ctx, liveSessions) {
+  const registry = ctx.workspaceRegistry
+  const liveAgents = ctx.get('agents')
+  const isLive = id => Boolean(liveSessions?.get?.(id) || liveAgents?.get?.(id))
+
+  for (const id of archivedIds(ctx)) {
+    let snapshot
+    try {
+      snapshot = await ctx.sessionPersistence.stat(id)
+    } catch {
+      snapshot = undefined
+    }
+    if (snapshot || isLive(id)) continue
+    try {
+      await registry.unarchiveSession(id)
+    } catch {
+      // 对账失败不影响插件其余功能，下次启动再试
+    }
+  }
+
+  const archived = new Set(archivedIds(ctx))
+  const account = new Set()
+  for (const workspace of safeWorkspaces(ctx)) {
+    for (const sessionId of workspace.sessionIds ?? []) account.add(sessionId)
+  }
+  for (const session of liveSessions.list()) {
+    const id = session?.id
+    if (!id || archived.has(id) || account.has(id)) continue
+    if ((Number(session.seq) || 0) === 0) continue
+    let snapshot
+    try {
+      snapshot = await ctx.sessionPersistence.stat(id)
+    } catch {
+      snapshot = undefined
+    }
+    if (snapshot) continue
+    try {
+      await registry.archiveSession(id, { stopActivity: true })
+    } catch (error) {
+      ctx.logger?.warn?.('recycle-bin: could not tombstone orphan session %s: %s', id, String(error?.message ?? error))
+    }
+  }
 }
 
 /**

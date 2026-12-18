@@ -21,7 +21,13 @@ Collects archived conversations into one panel: title, workspace, log size and t
 | Restore | removed | kept | kept | yes |
 | Delete for good | removed | detached | removed | **no** |
 
-Deletion order: remove the session log directory first, then detach the session from its workspace, then unarchive it. A failure at any step leaves the state unchanged and can be retried safely; the reverse order would let a failed file removal hide the session from both the archive set and its workspace, leaving the plugin unable to find it again. A crash between the file removal and the unarchive leaves an "Log missing" row that a second deletion heals.
+Deletion order: remove the session log directory first, then detach the session from its workspace, then unarchive it (or tombstone it).
+
+**In-memory sessions (tombstones)**: DSH's session list is persisted sessions ∪ live sessions. A session that was opened or restored stays live in the Host process (`ctx.sessions` / `ctx.agents`) even after archive, and DSH exposes no public API for a plugin to evict it. So when the purged session is still live, the plugin deletes its log and detaches its workspace membership but keeps the archive flag:
+- it disappears from the default (hide-archived) view instead of falling into "Ungrouped";
+- switching to "All conversations (show archived)" may show a grey, unopenable archived row;
+- after a DSH restart the in-memory session is gone and the startup reconcile removes the tombstone id;
+- orphans left by older versions are re-archived (hidden) automatically on plugin activation.
 
 ## Routes
 
@@ -33,7 +39,7 @@ The panels talk to seven JSON routes registered on the Harness Connection `/api`
 The list route returns `{ ok, items, count, totalBytes }`; the unarchived list returns
 `{ ok, items, count }`; restore returns `{ ok, results, restored }`; batch archive returns
 `{ ok, results, archived, activeIds }` (`activeIds` were refused for running work and can be
-retried with `stopActivity: true`); purge returns `{ ok, results, purged, reload }`. An empty
+retried with `stopActivity: true`); purge returns `{ ok, results, purged, tombstones, reload }`; entries may carry `tombstone: true` and `warnings`, and `restore` answers `log-missing` for a tombstone without a log. An empty
 `ids` array yields HTTP 400; internal failures yield HTTP 500 with `ok: false`.
 
 ## Safety boundaries

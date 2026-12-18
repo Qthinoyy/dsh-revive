@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       'panel.cancel': '取消',
       'panel.restored': '已恢复 {n} 个会话',
       'panel.deleted': '已彻底删除 {n} 个会话，正在刷新界面…',
+      'panel.deletedTombstone': '已彻底删除 {n} 个会话的日志；其中 {m} 个在本次运行中仍被 DSH 留在内存里，已隐藏，重启 DSH 后彻底消失。',
       'panel.deletedPartial': '已删除 {n} 个，{failed} 个失败：{reasons}',
       'panel.failed': '{n} 个操作失败',
       'panel.loadError': '读取回收站失败：{message}',
@@ -103,6 +104,7 @@ window.__ModuleLoader__.load({
       'panel.cancel': 'Cancel',
       'panel.restored': 'Restored {n} conversation(s)',
       'panel.deleted': 'Deleted {n} conversation(s); refreshing…',
+      'panel.deletedTombstone': 'Deleted the logs of {n} conversation(s); {m} are still held in memory by this DSH run, hidden until the next restart.',
       'panel.deletedPartial': 'Deleted {n}, {failed} failed: {reasons}',
       'panel.failed': '{n} operation(s) failed',
       'panel.loadError': 'Could not read the recycle bin: {message}',
@@ -667,6 +669,7 @@ window.__ModuleLoader__.load({
           const results = Array.isArray(data.results) ? data.results : []
           const purged = Number(data.purged) || 0
           const purgedIds = new Set(results.filter(result => result.ok).map(result => result.id))
+          const tombstoned = results.filter(result => result.ok && result.tombstone).length
           const failed = results.filter(result => !result.ok)
           setConfirm(null)
           setState(current => ({
@@ -682,7 +685,11 @@ window.__ModuleLoader__.load({
               reasons: reasons.join('；') || 'unknown',
             }), 'warning')
           } else {
-            finish(t('panel.deleted', { n: purged }), 'success')
+            if (tombstoned > 0) {
+              finish(t('panel.deletedTombstone', { n: purged, m: tombstoned }), 'warning')
+            } else {
+              finish(t('panel.deleted', { n: purged }), 'success')
+            }
           }
           if (purgedIds.size > 0 && data.reload) {
             // 会话目录已经删除：刷新页面让侧边栏、会话目录与搜索索引重新对齐。
